@@ -85,7 +85,20 @@ function clearAllStatuses(except) {
   }
 }
 
+let activeVideo = null;
+const videoElements = new Map();
+
+// Snapshot of everything that has to be true for the PiP interstitial to show.
+function logVideoState(video, when) {
+  const el = videoElements.get(video);
+  log(`[state ${when}] ${video.name}: paused=${el.paused}, readyState=${el.readyState}, ` +
+    `presentationMode=${el.webkitPresentationMode}, supportsPiP=${el.webkitSupportsPresentationMode && el.webkitSupportsPresentationMode('picture-in-picture')}, ` +
+    `disablePictureInPicture=${el.disablePictureInPicture}, pictureInPictureElement=${document.pictureInPictureElement ? 'set' : 'null'}, ` +
+    `mediaSession.playbackState=${navigator.mediaSession.playbackState}, visibility=${document.visibilityState}`);
+}
+
 function clearHandler(reason) {
+  activeVideo = null;
   try {
     navigator.mediaSession.setActionHandler('call-to-action', null);
     log(`${reason}: set the call-to-action handler to null`);
@@ -113,7 +126,9 @@ function setHandler(video) {
     return;
   }
 
+  activeVideo = video;
   log(`${video.name}: set handler #${generation}, ${video.label ? `label '${video.label}'` : 'no options'}; expecting "${video.expected}"`);
+  logVideoState(video, 'after setActionHandler');
   clearAllStatuses(video);
   setStatus(video, `handler set, expecting "${video.expected}"`);
 }
@@ -131,7 +146,14 @@ for (const video of videos) {
   element.playsInline = true;
   element.src = video.src;
   element.addEventListener('error', () => log(`${video.name}: failed to load ${video.src}: ${element.error ? element.error.message : 'unknown error'}`));
+  for (const type of ['loadedmetadata', 'play', 'playing', 'pause', 'ended', 'enterpictureinpicture', 'leavepictureinpicture', 'webkitpresentationmodechanged']) {
+    element.addEventListener(type, () => {
+      const mode = element.webkitPresentationMode;
+      log(`${video.name}: event '${type}' (presentation mode: ${mode}, currentTime: ${element.currentTime.toFixed(2)}, paused: ${element.paused}, handler set: ${activeVideo === video})`);
+    });
+  }
   section.appendChild(element);
+  videoElements.set(video, element);
 
   const row = document.createElement('div');
   row.className = 'row';
@@ -160,6 +182,26 @@ for (const video of videos) {
 }
 
 log('Page loaded.');
+log(`navigator.mediaSession: ${'mediaSession' in navigator ? 'present' : 'MISSING'}`);
+log(`pictureInPictureEnabled: ${document.pictureInPictureEnabled}`);
+log(`userAgent: ${navigator.userAgent}`);
+
+// Probe whether the feature flag is on: with it off, setActionHandler('call-to-action') throws a TypeError.
+try {
+  const probe = () => {};
+  navigator.mediaSession.setActionHandler('call-to-action', probe);
+  navigator.mediaSession.setActionHandler('call-to-action', null);
+  log('feature flag MediaSessionCallToActionEnabled: ON (setActionHandler accepted call-to-action)');
+} catch (e) {
+  log(`feature flag MediaSessionCallToActionEnabled: OFF (setActionHandler threw ${e.name}: ${e.message})`);
+}
+
+// Page-level PiP events and a periodic heartbeat so we can see state while in the PiP window.
+document.addEventListener('visibilitychange', () => log(`document visibilitychange: ${document.visibilityState}`));
+setInterval(() => {
+  if (activeVideo)
+    logVideoState(activeVideo, 'heartbeat');
+}, 5000);
 </script>
 
 </body>

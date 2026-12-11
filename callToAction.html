@@ -1,0 +1,34 @@
+<html>
+    <body>
+        <video id="video1" controls muted width="50%">
+            <source src="trees.mp4">
+        </video>
+        <video id="video2" controls muted width="50%">
+            <source src="wwdc.mp4">
+        </video>
+        <video id="video3" controls muted width="50%">
+            <source src="long-test.mp4">
+        </video>
+        <p id="status">Play a video, then enter Picture in Picture.</p>
+        <script>
+            // Needs the MediaSessionCallToActionEnabled feature flag.
+            // There is one mediaSession per page, so the handler follows whichever video was played last.
+            const labels = {
+                video1: "visit-website",
+                video2: "download",
+                video3: "visit-app-store",
+            };
+
+            if ("mediaSession" in navigator) {
+                for (const [id, label] of Object.entries(labels)) {
+                    document.getElementById(id).addEventListener("play", () => {
+                        navigator.mediaSession.setActionHandler("call-to-action", () => {
+                            document.getElementById("status").textContent = `Call to action tapped (${id}, ${label}).`;
+                        }, { label });
+                        document.getElementById("status").textContent = `${id}: handler set with label ${label}.`;
+                    });
+                }
+            }
+        </script>
+    </body>
+</html>
