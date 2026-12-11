@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<!--
+  Manual test page for the Picture-in-Picture call-to-action interstitial.
+
+  Four videos. Each has a "Set handler" button that calls
+  navigator.mediaSession.setActionHandler('call-to-action', callback, options):
+
+    1. { label: 'visit-website' }
+    2. { label: 'download' }
+    3. { label: 'visit-app-store' }
+    4. no options, so WebKit uses its default label (Visit Website)
+
+  Setting the handler starts an interstitial. When the call-to-action button is tapped, the callback logs to the
+  console and then sets the handler to null, which ends the interstitial.
+
+  SETUP
+  1. Enable the feature flag "MediaSession call-to-action" (MediaSessionCallToActionEnabled).
+       iOS Safari: Settings > Apps > Safari > Advanced > Feature Flags
+     With it off, setActionHandler('call-to-action', ...) throws a TypeError, which is logged below.
+  2. On the device, turn on the AVKit flag: ffctl AVKit/pictureInPictureEnhancements=on
+  3. Put trees.mp4, wwdc.mp4, long-test.mp4 and white.mp4 next to this file and open the page.
+
+  HOW TO TEST
+  1. Press Play on one video.
+  2. Press that video's "Set handler" button.
+  3. Enter Picture-in-Picture. The PiP window should show an advertisement badge and a call-to-action button.
+  4. Tap the button. The console should print which video was tapped, and the badge and button should go away.
+
+  There is only one MediaSession per page, so there is only one call-to-action handler at a time.
+  Setting the handler for another video replaces the previous one. Use one video at a time.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Call-to-action interstitial test</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 720px; margin: 2em auto; padding: 0 1em; }
+  section { margin: 1.5em 0; padding-bottom: 1em; border-bottom: 1px solid #ccc; }
+  h2 { font-size: 1.05em; margin: 0 0 0.4em; }
+  video { width: 100%; max-height: 300px; background: #000; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.75em; margin: 0.5em 0; align-items: center; }
+  button { padding: 0.5em 0.9em; font-size: 0.95em; }
+  .status { font: 12px ui-monospace, monospace; color: #555; }
+  #log { background: #111; color: #0f0; font: 12px ui-monospace, monospace; padding: 0.75em;
+    height: 220px; overflow-y: auto; white-space: pre-wrap; border-radius: 6px; }
+</style>
+</head>
+<body>
+
+<h1>Call-to-action interstitial test</h1>
+<p>Play a video, press its <b>Set handler</b> button, then enter Picture-in-Picture.</p>
+
+<div id="videos"></div>
+
+<h2>Log</h2>
+<div id="log"></div>
+
+<script>
+const logEl = document.getElementById('log');
+function log(message) {
+  logEl.textContent += `[${new Date().toISOString().split('T')[1].replace('Z', '')}] ${message}\n`;
+  logEl.scrollTop = logEl.scrollHeight;
+  console.log(message);
+}
+
+// label: the label passed to setActionHandler, or null to pass no options (WebKit uses its default, Visit Website).
+const videos = [
+  { name: 'Video 1', src: 'trees.mp4', label: 'visit-website', expected: 'Visit Website' },
+  { name: 'Video 2', src: 'wwdc.mp4', label: 'download', expected: 'Download' },
+  { name: 'Video 3', src: 'long-test.mp4', label: 'visit-app-store', expected: 'Visit App Store' },
+  { name: 'Video 4', src: 'white.mp4', label: null, expected: 'Visit Website (the default, no label given)' },
+];
+
+const statusElements = new Map();
+let handlerGeneration = 0;
+
+function setStatus(video, text) {
+  statusElements.get(video).textContent = text;
+}
+
+function clearAllStatuses(except) {
+  for (const video of videos) {
+    if (video !== except)
+      setStatus(video, 'handler not set');
+  }
+}
+
+function clearHandler(reason) {
+  try {
+    navigator.mediaSession.setActionHandler('call-to-action', null);
+    log(`${reason}: set the call-to-action handler to null`);
+  } catch (e) {
+    log(`setActionHandler(null) threw ${e.name}: ${e.message}`);
+  }
+}
+
+function setHandler(video) {
+  const generation = ++handlerGeneration;
+  const callback = () => {
+    log(`*** call-to-action handler INVOKED for ${video.name} (handler #${generation}) ***`);
+    setStatus(video, 'button tapped, handler cleared');
+    clearHandler(video.name);
+  };
+
+  try {
+    if (video.label)
+      navigator.mediaSession.setActionHandler('call-to-action', callback, { label: video.label });
+    else
+      navigator.mediaSession.setActionHandler('call-to-action', callback);
+  } catch (e) {
+    log(`setActionHandler threw ${e.name}: ${e.message}`);
+    setStatus(video, `error: ${e.name}`);
+    return;
+  }
+
+  log(`${video.name}: set handler #${generation}, ${video.label ? `label '${video.label}'` : 'no options'}; expecting "${video.expected}"`);
+  clearAllStatuses(video);
+  setStatus(video, `handler set, expecting "${video.expected}"`);
+}
+
+const container = document.getElementById('videos');
+for (const video of videos) {
+  const section = document.createElement('section');
+
+  const heading = document.createElement('h2');
+  heading.textContent = `${video.name}: ${video.label ? `label '${video.label}'` : 'no label (default)'}`;
+  section.appendChild(heading);
+
+  const element = document.createElement('video');
+  element.controls = true;
+  element.playsInline = true;
+  element.src = video.src;
+  element.addEventListener('error', () => log(`${video.name}: failed to load ${video.src}: ${element.error ? element.error.message : 'unknown error'}`));
+  section.appendChild(element);
+
+  const row = document.createElement('div');
+  row.className = 'row';
+
+  const setButton = document.createElement('button');
+  setButton.textContent = 'Set handler';
+  setButton.addEventListener('click', () => setHandler(video));
+  row.appendChild(setButton);
+
+  const clearButton = document.createElement('button');
+  clearButton.textContent = 'Clear handler';
+  clearButton.addEventListener('click', () => {
+    clearHandler(video.name);
+    setStatus(video, 'handler cleared');
+  });
+  row.appendChild(clearButton);
+
+  const status = document.createElement('span');
+  status.className = 'status';
+  status.textContent = 'handler not set';
+  row.appendChild(status);
+  statusElements.set(video, status);
+
+  section.appendChild(row);
+  container.appendChild(section);
+}
+
+log('Page loaded.');
+</script>
+
+</body>
+</html>

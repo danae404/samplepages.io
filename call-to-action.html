@@ -11,9 +11,9 @@
   3. Press Play, then pick a label and press "Set handler". Enter Picture-in-Picture.
 
   LOGGING (to check the WebKit plumbing)
-  Every call-to-action log message starts with <DBE>:
+  The Media and Fullscreen log channels show each hop. Filter on the function names:
 
-    log stream --level debug --predicate 'eventMessage CONTAINS "<DBE>"'
+    log stream --level debug --predicate 'eventMessage CONTAINS[c] "calltoaction" OR eventMessage CONTAINS[c] "call to action" OR eventMessage CONTAINS "call-to-action"'
 
   (For the iOS simulator, prefix with: xcrun simctl spawn booted)
 -->
